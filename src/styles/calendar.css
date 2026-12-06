@@ -117,3 +117,11 @@
 /* Calendar small */
 .calendar-small{width:43px;height:43px;border-radius:8px;background:var(--primary);color:var(--on-primary);display:grid;place-content:center;text-align:center;font-size:17px;font-weight:700;line-height:17px}
 .calendar-small span{font-size:8px;letter-spacing:1px}
+
+.calendar-day{position:relative}
+.calendar-day-open{position:absolute;inset:0;z-index:1;border:0;border-radius:inherit;padding:0;background:transparent;cursor:pointer}
+.calendar-day-open:hover{background:color-mix(in srgb,var(--primary) 5%,transparent)}
+.calendar-day-open:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--primary)}
+.calendar-day-add{position:absolute;top:5px;right:5px;z-index:2;display:grid;place-items:center;width:24px;height:24px;padding:0;border:1px solid var(--border);border-radius:50%;background:var(--surface);color:var(--primary);cursor:pointer;transition:background .15s ease,color .15s ease,border-color .15s ease}
+.calendar-day-add:hover{border-color:var(--primary);background:var(--primary);color:var(--on-primary)}
+.calendar-day-add:focus-visible{outline:2px solid var(--primary);outline-offset:1px}

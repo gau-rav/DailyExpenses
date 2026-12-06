@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Check, Plus, X } from 'lucide-react'
 import { categories, today, money } from '../../utils/appData'
 import { currencySymbol, fromINRInput, toINR } from '../../utils/currency'
+import useDialogAccessibility from '../../hooks/useDialogAccessibility.js'
 
 const getInitialData = (item, defaultDate) => {
   const rawPayments = Array.isArray(item?.splitPayments)
@@ -24,7 +25,7 @@ const getInitialData = (item, defaultDate) => {
     date: item?.date ? String(item.date).slice(0, 10) : (defaultDate || today),
     dueDate: (item?.dueDate || item?.date || defaultDate || today).slice(0, 10),
     notes: item?.notes || '',
-    recurring: Boolean(item?.recurring),
+    recurring: item?.recurring === true || String(item?.recurring).toLowerCase() === 'true',
     status: item?.status || 'Paid',
     splitExpense: {
       enabled: isEnabled,
@@ -36,6 +37,8 @@ const getInitialData = (item, defaultDate) => {
 export default function ExpenseModal({ expense, defaultDate, onClose, onSave }) {
   const [data, setData] = useState(() => getInitialData(expense, defaultDate))
   const [errors, setErrors] = useState({})
+  const dialogRef = useRef(null)
+  useDialogAccessibility(dialogRef, true, onClose)
 
   const update = (k, v) => setData(prev => ({ ...prev, [k]: v }))
 
@@ -43,9 +46,8 @@ export default function ExpenseModal({ expense, defaultDate, onClose, onSave }) 
     e.preventDefault()
     const next = {}
     if (!String(data.title || '').trim()) next.title = 'Enter a title'
-    if (!data.amount || Number(data.amount) <= 0) next.amount = 'Enter an amount greater than zero'
+    if (!data.amount || Number(data.amount) <= 0 || Number(data.amount) > 1_000_000_000) next.amount = 'Enter an amount between 0.01 and 1,000,000,000'
     if (!data.dueDate) next.dueDate = 'Choose a due date'
-    if (Object.keys(next).length) return setErrors(next)
 
     const isSplit = Boolean(data.splitExpense?.enabled)
     const validPayments = isSplit
@@ -54,6 +56,17 @@ export default function ExpenseModal({ expense, defaultDate, onClose, onSave }) 
           amount: Number(p.amount || 0)
         })).filter(p => p.name || p.amount > 0)
       : []
+    if (isSplit) {
+      if (!validPayments.length) next.splitExpense = 'Add at least one payer and amount'
+      if (validPayments.some(payment => !payment.name || payment.name.length > 80 || !Number.isFinite(payment.amount) || payment.amount <= 0)) {
+        next.splitExpense = 'Each payer needs a name (80 characters max) and an amount greater than zero'
+      } else {
+        const allocatedCents = validPayments.reduce((total, payment) => total + Math.round(payment.amount * 100), 0)
+        const expenseCents = Math.round(Number(data.amount) * 100)
+        if (allocatedCents > expenseCents) next.splitExpense = 'Payer amounts cannot exceed the expense total'
+      }
+    }
+    if (Object.keys(next).length) return setErrors(next)
 
     const submitData = {
       ...data,
@@ -76,11 +89,11 @@ export default function ExpenseModal({ expense, defaultDate, onClose, onSave }) 
 
   return (
     <div className="modal-backdrop">
-      <form className="modal" onSubmit={submit}>
+      <form ref={dialogRef} noValidate tabIndex={-1} className="modal" role="dialog" aria-modal="true" aria-labelledby="expense-modal-title" onSubmit={submit}>
         <div className="modal-head">
           <div>
             <div className="eyebrow">{expense ? 'Update transaction' : 'New transaction'}</div>
-            <h2>{expense ? 'Edit expense' : 'Add expense'}</h2>
+            <h2 id="expense-modal-title">{expense ? 'Edit expense' : 'Add expense'}</h2>
           </div>
           <button type="button" className="close" aria-label="Close" onClick={onClose}><X size={20} aria-hidden="true" /></button>
         </div>
@@ -103,6 +116,8 @@ export default function ExpenseModal({ expense, defaultDate, onClose, onSave }) 
               <span>{currencySymbol()}</span>
               <input
                 type="number"
+                min="0.01"
+                max="1000000000"
                 step="0.01"
                 value={fromINRInput(data.amount)}
                 onChange={e => update('amount', toINR(e.target.value))}
@@ -167,6 +182,7 @@ export default function ExpenseModal({ expense, defaultDate, onClose, onSave }) 
               value={data.notes}
               onChange={e => update('notes', e.target.value)}
               placeholder="Add a note (optional)"
+              maxLength={2000}
             />
           </label>
 
@@ -178,6 +194,7 @@ export default function ExpenseModal({ expense, defaultDate, onClose, onSave }) 
             />
             This is a recurring expense
           </label>
+          <small className="full-field">This marks the expense as recurring for reference; future transactions are not generated automatically.</small>
 
           <div className="full-field split-section-wrap" style={{ borderTop: '1px solid var(--border)', paddingTop: '14px', marginTop: '4px' }}>
             <label className="check-label">
@@ -197,11 +214,13 @@ export default function ExpenseModal({ expense, defaultDate, onClose, onSave }) 
             {data.splitExpense?.enabled && (
               <div className="split-payments" style={{ marginTop: '12px' }}>
                 <small>Add each payer's share</small>
+                {errors.splitExpense && <em role="alert">{errors.splitExpense}</em>}
                 {(data.splitExpense.payments || []).map((payment, idx) => (
                   <div key={idx} className="split-payment-row">
                     <input
                       type="text"
                       placeholder="Payer name"
+                      maxLength={80}
                       value={payment.name}
                       onChange={e => {
                         const newPayments = [...data.splitExpense.payments]
@@ -249,18 +268,20 @@ export default function ExpenseModal({ expense, defaultDate, onClose, onSave }) 
                 </button>
                 {/* Split payment summary */}
                 {(() => {
-                  const paid = parseFloat((data.splitExpense.payments || []).reduce((sum, p) => sum + parseFloat(p.amount || 0), 0))
-                  const total = parseFloat(data.amount || 0)
-                  const remaining = total - paid
+                  const allocatedCents = (data.splitExpense.payments || []).reduce(
+                    (sum, payment) => sum + Math.round((Number(payment.amount) || 0) * 100),
+                    0,
+                  )
+                  const remainingCents = Math.round((Number(data.amount) || 0) * 100) - allocatedCents
                   return (
                     <div className="split-summary">
                       <div className="split-row">
                         <span>Total split amount</span>
-                        <strong>{money(paid)}</strong>
+                        <strong>{money(allocatedCents / 100)}</strong>
                       </div>
-                      <div className={`split-row ${remaining <= 0 ? 'success' : ''}`}>
-                        <span>{remaining <= 0 ? 'Fully allocated' : 'Remaining'}</span>
-                        <strong>{money(remaining > 0 ? remaining : 0)}</strong>
+                      <div className={`split-row ${remainingCents <= 0 ? 'success' : ''}`}>
+                        <span>{remainingCents <= 0 ? 'Fully allocated' : 'Remaining'}</span>
+                        <strong>{money(Math.max(0, remainingCents) / 100)}</strong>
                       </div>
                     </div>
                   )

@@ -116,17 +116,22 @@ export default function CalendarPage({ month, setMonth, expenses, today, onAdd, 
           return <div
             className={`calendar-day ${isToday ? 'is-today' : ''} ${outside ? 'outside' : ''} ${tone} ${hasEvents ? 'has-events' : ''}`}
             key={date}
-            role={hasEvents ? 'button' : undefined}
-            tabIndex={hasEvents ? 0 : undefined}
-            aria-label={hasEvents ? `${dayEvents.length} item${dayEvents.length === 1 ? '' : 's'} on ${formatDateFull(date)}` : undefined}
-            onClick={hasEvents ? () => openDay(date, dayEvents) : undefined}
-            onKeyDown={hasEvents ? event => {
-              if (event.key === 'Enter' || event.key === ' ') {
-                event.preventDefault()
-                openDay(date, dayEvents)
-              }
-            } : undefined}
           >
+            {hasEvents && <button
+              type="button"
+              className="calendar-day-open"
+              aria-label={`View ${dayEvents.length} item${dayEvents.length === 1 ? '' : 's'} on ${formatDateFull(date)}`}
+              onClick={() => openDay(date, dayEvents)}
+            />}
+            <button
+              type="button"
+              className="calendar-day-add"
+              aria-label={`Add expense on ${formatDateFull(date)}`}
+              title={`Add expense on ${formatDateFull(date)}`}
+              onClick={() => onAddForDate(date)}
+            >
+              <Plus size={14} strokeWidth={2.2} aria-hidden="true" />
+            </button>
             <span className="day-num">{day}</span>
             {spent > 0 && <span className="day-total">{money(spent)}</span>}
 

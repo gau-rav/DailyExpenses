@@ -94,7 +94,13 @@ export async function restoreExpense(id) {
 
 export async function purgeExpense(id) {
   const payload = { action: 'purge', id }
-  try { return await request(payload) } catch (error) { if (shouldQueue(error)) queue(payload); throw error }
+  try { return await request(payload) } catch (error) {
+    if (shouldQueue(error)) {
+      queue(payload)
+      error.queued = true
+    }
+    throw error
+  }
 }
 
 export async function syncQueuedActions() {

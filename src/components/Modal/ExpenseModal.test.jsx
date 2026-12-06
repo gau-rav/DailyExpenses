@@ -30,7 +30,7 @@ describe('ExpenseModal', () => {
     fireEvent.click(saveButton)
 
     expect(screen.getByText('Enter a title')).toBeInTheDocument()
-    expect(screen.getByText('Enter an amount greater than zero')).toBeInTheDocument()
+    expect(screen.getByText('Enter an amount between 0.01 and 1,000,000,000')).toBeInTheDocument()
     expect(onSave).not.toHaveBeenCalled()
   })
 
@@ -207,6 +207,25 @@ describe('ExpenseModal', () => {
         payments: [{ name: 'Alice', amount: 400 }],
       },
     }))
+  })
+
+  it('rejects split allocations above the expense total', async () => {
+    const onSave = vi.fn()
+    render(<ExpenseModal onClose={vi.fn()} onSave={onSave} />)
+
+    await userEvent.type(screen.getByPlaceholderText('e.g. Weekly groceries'), 'Dinner')
+    await userEvent.type(screen.getAllByPlaceholderText('0.00')[0], '1000')
+    await userEvent.click(screen.getByLabelText(/Split this expense among multiple payers/i))
+
+    await userEvent.type(screen.getByPlaceholderText('Payer name'), 'Asha')
+    await userEvent.type(screen.getByPlaceholderText('Amount'), '1000')
+    await userEvent.click(screen.getByRole('button', { name: /Add payer/i }))
+    await userEvent.type(screen.getAllByPlaceholderText('Payer name')[1], 'Ravi')
+    await userEvent.type(screen.getAllByPlaceholderText('Amount')[1], '0.01')
+    await userEvent.click(screen.getByRole('button', { name: /save/i }))
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Payer amounts cannot exceed the expense total')
+    expect(onSave).not.toHaveBeenCalled()
   })
 
   it('submits selected category, payment method, status, and dates', async () => {

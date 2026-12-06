@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Bell, CalendarDays, CheckCircle, Clock3, House, Mail, Plus, ReceiptText, Settings, Sparkles, Trash2 } from 'lucide-react'
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { useExpenses } from './features/expenses/hooks/useExpenses.js'
@@ -16,6 +16,7 @@ import { pageByPath, pagePaths, primaryNavigation, routeLabels } from './routes'
 import Onboarding from './components/Onboarding'
 import QuickAddSheet from './components/QuickAddSheet'
 import SiteFooter from './components/SiteFooter'
+import ConfirmDialog from './components/ui/ConfirmDialog.jsx'
 
 const AuthPage = lazy(() => import('./features/auth/pages/AuthPage.jsx'))
 const LegalPage = lazy(() => import('./pages/LegalPage'))
@@ -40,6 +41,8 @@ const PageLoading = ({ label = 'Loading page...', fullScreen = false }) => (
 )
 function App() {
   const [quickAddOpen, setQuickAddOpen] = useState(false)
+  const [exitDialogOpen, setExitDialogOpen] = useState(false)
+  const exitConfirmed = useRef(false)
   const [onboardingOpen, setOnboardingOpen] = useState(() => localStorage.getItem('penny-onboarding-complete') !== '1')
   const location = useLocation()
   const navigate = useNavigate()
@@ -88,7 +91,6 @@ function App() {
     const mobileViewport = window.matchMedia('(max-width: 720px)')
     const guardKey = '__paisaWiseExitGuard'
     let guardIndex = null
-    let exitConfirmed = false
     const ensureExitGuard = () => {
       if (!mobileViewport.matches) return
       const currentState = window.history.state || {}
@@ -105,15 +107,10 @@ function App() {
       )
     }
     const confirmMobileExit = event => {
-      if (exitConfirmed || !mobileViewport.matches || guardIndex === null) return
+      if (exitConfirmed.current || !mobileViewport.matches || guardIndex === null) return
       const targetIndex = event.state?.idx
       if (!Number.isInteger(targetIndex) || targetIndex >= guardIndex) return
-      if (window.confirm('Are you sure you want to exit PaisaWise?')) {
-        exitConfirmed = true
-        window.history.back()
-      } else {
-        window.history.forward()
-      }
+      setExitDialogOpen(true)
     }
     ensureExitGuard()
     window.addEventListener('popstate', confirmMobileExit)
@@ -264,7 +261,7 @@ function App() {
             <Route path="/expenses" element={<ExpensesPage expenses={expenses} selected={selected} setSelected={setSelected} onBulkDelete={handleBulkDelete} exportCsv={exportCsv} onQuickAdd={() => handleQuickAdd()} {...common} />} />
             <Route path="/inbox" element={<InboxPage notify={notify} onChanged={refreshIngestStatus} onExpenseAdded={expense => { if (expense) setExpenses(current => [expense, ...current]) }} />} />
             <Route path="/bills" element={<BillsPage expenses={expenses} today={today} selected={selected} setSelected={setSelected} onBulkDelete={handleBulkDelete} onEdit={openEdit} onMarkAsPaid={markPaid} budgets={budgets} monthSpend={monthSpend} onQuickAdd={() => handleQuickAdd()} />} />
-            <Route path="/due" element={<DuePage expenses={dueToday} selected={selected} setSelected={setSelected} onBulkDelete={handleBulkDelete} onMarkAsPaid={markPaid} budgets={budgets} monthSpend={monthSpend} {...common} />} />
+            <Route path="/due" element={<DuePage expenses={dueToday} selected={selected} setSelected={setSelected} onBulkDelete={handleBulkDelete} onMarkAsPaid={markPaid} budgets={budgets} monthSpend={monthSpend} notify={notify} {...common} />} />
             <Route path="/calendar" element={<CalendarPage month={month} setMonth={setMonth} expenses={expenses} today={today} budgets={budgets} onAdd={openAdd} onAddForDate={openAdd} />} />
             <Route path="/budgets" element={<BudgetsPage budgets={budgets} budgetsLoaded={budgetsLoaded} onSaveBudgets={saveBudgets} expenses={monthExpenses} monthSpend={monthSpend} cycleStart={cycleRange.start} cycleEnd={cycleRange.end} today={today} cycleLabel={cycleLabel} exportCsv={exportCsv} />} />
             <Route path="/trash" element={<TrashPage deleted={deleted} setDeleted={setDeleted} setExpenses={setExpenses} notify={notify} onRestore={restoreFromTrash} onPurge={emptyTrash} />} />
@@ -293,7 +290,34 @@ function App() {
       onDone={() => { localStorage.setItem('penny-onboarding-complete', '1'); setOnboardingOpen(false) }}
     />
     {formOpen && <ExpenseModal key={editing?.id || 'new'} expense={editing} defaultDate={addDate} onClose={() => { setFormOpen(false); setEditing(null); setAddDate(null) }} onSave={saveExpense} />}
-    {deleteTarget && <DeleteModal target={deleteTarget} onClose={() => setDeleteTarget(null)} onPaid={() => markPaid(deleteTarget.items)} onDelete={() => moveToTrash(deleteTarget.items)} onPostpone={() => { setExpenses(e => e.map(x => deleteTarget.items.some(i => i.id === x.id) ? { ...x, status: 'Upcoming', dueDate: dateOffset(1) } : x)); setDeleteTarget(null); notify('Expense postponed until tomorrow') }} />}
+    {deleteTarget && <DeleteModal target={deleteTarget} onClose={() => setDeleteTarget(null)} onPaid={() => markPaid(deleteTarget.items)} onDelete={() => moveToTrash(deleteTarget.items)} onPostpone={async () => {
+      const postponedDate = dateOffset(1)
+      const items = deleteTarget.items
+      setExpenses(current => current.map(expense => items.some(item => item.id === expense.id)
+        ? { ...expense, status: 'Upcoming', dueDate: postponedDate }
+        : expense))
+      setDeleteTarget(null)
+      await Promise.all(items.map(item => persistExpense(
+        { ...item, status: 'Upcoming', dueDate: postponedDate },
+        item,
+      ).catch(() => {})))
+      notify(items.length > 1 ? 'Expenses postponed until tomorrow' : 'Expense postponed until tomorrow')
+    }} />}
+    <ConfirmDialog
+      open={exitDialogOpen}
+      title="Exit PaisaWise?"
+      description="Are you sure you want to leave your workspace?"
+      confirmLabel="Exit"
+      onCancel={() => {
+        setExitDialogOpen(false)
+        window.history.forward()
+      }}
+      onConfirm={() => {
+        exitConfirmed.current = true
+        setExitDialogOpen(false)
+        window.history.back()
+      }}
+    />
     {toast && <div className="toast">Done &nbsp;{toast}</div>}
   </div>
 }

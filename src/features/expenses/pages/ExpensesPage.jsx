@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Download, Plus, Search, SlidersHorizontal, X } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
 import { PageTitle, Category, Status, Empty } from '../../../components/PageComponents'
-import { categories, categoryMeta, formatDate, money } from '../../../utils/appData'
+import { categories, categoryMeta, formatDate, money, today } from '../../../utils/appData'
 
 const PAGE_SIZE = 20
 const dateLabel = expense => expense.date
@@ -16,43 +16,97 @@ const SORTS = {
 
 export default function ExpensesPage({ expenses, selected, setSelected, onBulkDelete, onQuickAdd, onEdit, onDelete, exportCsv }) {
   const [params, setParams] = useSearchParams()
-  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
+  const [pagination, setPagination] = useState({ key: '', count: PAGE_SIZE })
+  const [scrolledFilterKey, setScrolledFilterKey] = useState(null)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const loadMoreRef = useRef(null)
 
   const query = params.get('q') || ''
+  const periodFilter = params.get('period') === 'all' ? 'all' : 'month'
   const categoryFilter = params.get('category') || 'All categories'
   const statusFilter = params.get('status') || 'All statuses'
   const sort = SORTS[params.get('sort')] ? params.get('sort') : 'date'
+  const currentMonth = today.slice(0, 7)
+  const paginationKey = JSON.stringify([query, periodFilter, categoryFilter, statusFilter, sort])
 
   const updateParam = (key, value) => {
     const next = new URLSearchParams(params)
-    if (!value || value === 'All categories' || value === 'All statuses' || (key === 'sort' && value === 'date')) next.delete(key)
+    if (!value || value === 'All categories' || value === 'All statuses' || (key === 'sort' && value === 'date') || (key === 'period' && value === 'month')) next.delete(key)
     else next.set(key, value)
     setParams(next, { replace: true })
   }
 
-  const filtered = useMemo(() => expenses
-    .filter(expense => `${expense.title} ${expense.category} ${expense.payment}`.toLowerCase().includes(query.toLowerCase()))
-    .filter(expense => categoryFilter === 'All categories' || expense.category === categoryFilter)
-    .filter(expense => statusFilter === 'All statuses' || expense.status === statusFilter)
-    .sort(SORTS[sort]), [expenses, query, categoryFilter, statusFilter, sort])
+  const filtered = useMemo(() => {
+    const matchesFilters = expenses
+      .filter(expense => `${expense.title} ${expense.category} ${expense.payment}`.toLowerCase().includes(query.toLowerCase()))
+      .filter(expense => categoryFilter === 'All categories' || expense.category === categoryFilter)
+      .filter(expense => statusFilter === 'All statuses' || expense.status === statusFilter)
+    if (periodFilter === 'all') return matchesFilters.sort(SORTS[sort])
 
+    const expenseMonth = expense => String(expense.date || expense.dueDate || '').slice(0, 7)
+    const currentMonthExpenses = matchesFilters.filter(expense => expenseMonth(expense) === currentMonth).sort(SORTS[sort])
+    const olderExpenses = matchesFilters
+      .filter(expense => expenseMonth(expense) < currentMonth)
+      .sort(SORTS[sort])
+    return [...currentMonthExpenses, ...olderExpenses]
+  }, [expenses, periodFilter, currentMonth, query, categoryFilter, statusFilter, sort])
+
+  const currentMonthCount = periodFilter === 'month'
+    ? filtered.filter(expense => String(expense.date || expense.dueDate || '').slice(0, 7) === currentMonth).length
+    : 0
+  const initialVisibleCount = periodFilter === 'month' ? currentMonthCount : Math.min(PAGE_SIZE, filtered.length)
+  const visibleCount = Math.max(
+    initialVisibleCount,
+    pagination.key === paginationKey ? pagination.count : initialVisibleCount,
+  )
   const hasMore = visibleCount < filtered.length
-  const allSelected = filtered.length > 0 && filtered.every(expense => selected.includes(expense.id))
-  const activeFilterCount = [query, categoryFilter !== 'All categories', statusFilter !== 'All statuses', sort !== 'date'].filter(Boolean).length
-  const filteredTotal = filtered.reduce((sum, expense) => sum + expense.amount, 0)
+  const visibleExpenses = filtered.slice(0, visibleCount)
+  const visibleTotal = visibleExpenses.reduce((sum, expense) => sum + expense.amount, 0)
+  const allSelected = visibleExpenses.length > 0 && visibleExpenses.every(expense => selected.includes(expense.id))
+  const activeFilterCount = [query, periodFilter !== 'month', categoryFilter !== 'All categories', statusFilter !== 'All statuses', sort !== 'date'].filter(Boolean).length
+  const canLoadMore = periodFilter === 'all' || scrolledFilterKey === paginationKey
 
   useEffect(() => {
-    if (!hasMore || !loadMoreRef.current) return undefined
+    if (periodFilter !== 'month' || !hasMore || !loadMoreRef.current) return undefined
+    const scrollContainer = loadMoreRef.current.closest('.content')
+    const enableOlderExpenses = () => {
+      const scrollPosition = Math.max(
+        Number(scrollContainer?.scrollTop) || 0,
+        Number(window.scrollY) || 0,
+        Number(document.documentElement.scrollTop) || 0,
+      )
+      if (scrollPosition > 0) {
+        setScrolledFilterKey(current => current === paginationKey ? current : paginationKey)
+      }
+    }
+
+    scrollContainer?.addEventListener('scroll', enableOlderExpenses, { passive: true })
+    window.addEventListener('scroll', enableOlderExpenses, { passive: true })
+    return () => {
+      scrollContainer?.removeEventListener('scroll', enableOlderExpenses)
+      window.removeEventListener('scroll', enableOlderExpenses)
+    }
+  }, [hasMore, paginationKey, periodFilter])
+
+  useEffect(() => {
+    if (!hasMore || !canLoadMore || !loadMoreRef.current) return undefined
     const observer = new IntersectionObserver(entries => {
       if (entries.some(entry => entry.isIntersecting)) {
-        setVisibleCount(current => Math.min(current + PAGE_SIZE, filtered.length))
+        setPagination(current => {
+          const currentCount = Math.max(
+            initialVisibleCount,
+            current.key === paginationKey ? current.count : initialVisibleCount,
+          )
+          return {
+            key: paginationKey,
+            count: Math.min(currentCount + PAGE_SIZE, filtered.length),
+          }
+        })
       }
     }, { rootMargin: '200px' })
     observer.observe(loadMoreRef.current)
     return () => observer.disconnect()
-  }, [filtered.length, hasMore])
+  }, [canLoadMore, filtered.length, hasMore, initialVisibleCount, paginationKey])
 
   useEffect(() => {
     if (!filtersOpen) return undefined
@@ -63,14 +117,13 @@ export default function ExpensesPage({ expenses, selected, setSelected, onBulkDe
     return () => document.removeEventListener('keydown', closeOnEscape)
   }, [filtersOpen])
 
-  const visibleExpenses = filtered.slice(0, visibleCount)
   const clearFilters = () => setParams(new URLSearchParams(), { replace: true })
 
   return <>
     <PageTitle
       eyebrow="Every transaction"
       title="All expenses"
-      subtitle={`${expenses.length} logged · ${money(filteredTotal)} in this view`}
+      subtitle={`${visibleExpenses.length} logged · ${money(visibleTotal)} ${periodFilter === 'month' && visibleCount === currentMonthCount ? 'this month' : 'in this view'}`}
       action={<button className="primary-btn page-add-button" onClick={() => onQuickAdd()}><Plus size={16} strokeWidth={2.2} aria-hidden="true" /><span>Add expense</span></button>}
     />
 
@@ -89,6 +142,10 @@ export default function ExpensesPage({ expenses, selected, setSelected, onBulkDe
         </div>
 
         <div className="filter-chip-row" aria-label="Active filters">
+          <select className="filter-select" aria-label="Filter by date" value={periodFilter} onChange={event => updateParam('period', event.target.value)}>
+            <option value="month">Current month, then older on scroll</option>
+            <option value="all">All time</option>
+          </select>
           <select className="filter-select" aria-label="Filter by category" value={categoryFilter} onChange={event => updateParam('category', event.target.value)}>
             <option>All categories</option>
             {categories.map(category => <option key={category}>{category}</option>)}
@@ -108,9 +165,9 @@ export default function ExpensesPage({ expenses, selected, setSelected, onBulkDe
 
         <div className="expense-controls-row">
           <label className="mobile-select-all">
-            <input type="checkbox" aria-label="Select all expenses" checked={allSelected} onChange={() => setSelected(allSelected ? [] : filtered.map(expense => expense.id))} />
-            <span>Select all expenses</span>
-            <small>{filtered.length}</small>
+            <input type="checkbox" aria-label="Select all visible expenses" checked={allSelected} onChange={() => setSelected(allSelected ? [] : visibleExpenses.map(expense => expense.id))} />
+            <span>Select all visible expenses</span>
+            <small>{visibleExpenses.length}</small>
           </label>
         </div>
 
@@ -120,6 +177,10 @@ export default function ExpensesPage({ expenses, selected, setSelected, onBulkDe
             <strong>Filters</strong>
             <button type="button" aria-label="Close expense filters" onClick={() => setFiltersOpen(false)}><X size={20} aria-hidden="true" /></button>
           </div>
+          <select aria-label="Filter by date" value={periodFilter} onChange={event => updateParam('period', event.target.value)}>
+            <option value="month">Current month, then older on scroll</option>
+            <option value="all">All time</option>
+          </select>
           <select aria-label="Filter by category" value={categoryFilter} onChange={event => updateParam('category', event.target.value)}>
             <option>All categories</option>
             {categories.map(category => <option key={category}>{category}</option>)}
@@ -140,7 +201,7 @@ export default function ExpensesPage({ expenses, selected, setSelected, onBulkDe
 
         <div className="table-wrap">
           <table>
-            <thead><tr><th><input type="checkbox" aria-label="Select all expenses" checked={allSelected} onChange={() => setSelected(allSelected ? [] : filtered.map(expense => expense.id))} /></th><th>Expense</th><th>Category</th><th>Date</th><th>Payment</th><th>Status</th><th className="align-right">Amount</th><th>Actions</th></tr></thead>
+            <thead><tr><th><input type="checkbox" aria-label="Select all visible expenses" checked={allSelected} onChange={() => setSelected(allSelected ? [] : visibleExpenses.map(expense => expense.id))} /></th><th>Expense</th><th>Category</th><th>Date</th><th>Payment</th><th>Status</th><th className="align-right">Amount</th><th>Actions</th></tr></thead>
             <tbody>{visibleExpenses.map(expense => {
               const categoryColor = categoryMeta[expense.category]?.[0] || '#94a3b8'
               return <tr key={expense.id} style={{ borderLeft: `3px solid ${categoryColor}` }}>
@@ -160,9 +221,11 @@ export default function ExpensesPage({ expenses, selected, setSelected, onBulkDe
               </tr>
             })}</tbody>
           </table>
-          {!filtered.length && <Empty text={expenses.length ? 'No expenses match these filters. Try clearing one.' : 'No expenses yet. Add your first one in two taps.'} />}
+          {!visibleExpenses.length && <Empty text={filtered.length
+            ? 'No expenses this month yet. Scroll to load older expenses or choose All time.'
+            : expenses.length ? 'No expenses match these filters. Try clearing one.' : 'No expenses yet. Add your first one in two taps.'} />}
           {hasMore && <div ref={loadMoreRef} className="expenses-load-more" role="status">Scroll to load more expenses…</div>}
-          {filtered.length > 0 && !hasMore && <p className="expenses-end-message" role="status">All {filtered.length} expenses shown · <strong>{money(filteredTotal)}</strong></p>}
+          {filtered.length > 0 && !hasMore && <p className="expenses-end-message" role="status">All {visibleExpenses.length} expenses shown · <strong>{money(visibleTotal)}</strong></p>}
         </div>
       </div>
     </section>

@@ -1,6 +1,7 @@
   import crypto from 'node:crypto'
 import dotenv from 'dotenv'
 import { MongoClient } from 'mongodb'
+import { validateExpenseInput } from '../domain/expenseRules.js'
 
 dotenv.config({
   path: process.env.NODE_ENV === 'production' ? '.env.production' : '.env.local',
@@ -679,10 +680,7 @@ export async function getGlobalAdminStats() {
 }
 
 export async function createExpense(userId, input) {
-  if (!input || typeof input !== 'object') throw new Error('Expense data is required')
-  if (!String(input.title || '').trim()) throw new Error('Expense title is required')
-  if (!Number.isFinite(Number(input.amount)) || Number(input.amount) <= 0) throw new Error('Expense amount must be greater than zero')
-  if (!input.date || !input.dueDate) throw new Error('Expense date and due date are required')
+  input = validateExpenseInput(input)
   const expense = normalizeExpense({
     ...input,
     id: input.id || crypto.randomUUID(),
@@ -703,9 +701,7 @@ function idQuery(userId, id) {
 
 export async function updateExpense(userId, input) {
   if (!input?.id) throw new Error('Expense id is required')
-  if (!String(input.title || '').trim()) throw new Error('Expense title is required')
-  if (!Number.isFinite(Number(input.amount)) || Number(input.amount) <= 0) throw new Error('Expense amount must be greater than zero')
-  if (!input.date || !input.dueDate) throw new Error('Expense date and due date are required')
+  input = validateExpenseInput(input)
   const updated = normalizeExpense({ ...input, user_id: userId, updatedAt: new Date().toISOString() })
   const result = await expenses().findOneAndUpdate(idQuery(userId, input.id), { $set: updated }, { returnDocument: 'after' })
   if (!result) throw new Error('Expense not found')

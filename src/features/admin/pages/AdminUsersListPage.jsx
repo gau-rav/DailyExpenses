@@ -24,7 +24,17 @@ export default function AdminUsersListPage() {
   }
 
   useEffect(() => {
-    loadUsers()
+    let active = true
+    getAdminUsers({ limit: 100, search: '' })
+      .then(data => {
+        if (!active || !data.ok) return
+        setUsers(data.users)
+        setTotal(data.total)
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => { active = false }
   }, [])
 
   const handleSearch = (e) => {

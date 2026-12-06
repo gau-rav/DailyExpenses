@@ -1938,6 +1938,17 @@ body {
   overflow-y: auto;
 }
 
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 0 22px 20px;
+}
+
+.dialog-actions button {
+  min-height: 40px;
+}
+
 .dialog-footer {
   display: flex;
   justify-content: flex-end;

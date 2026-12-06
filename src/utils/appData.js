@@ -24,16 +24,6 @@ export const dateOffset = n => {
   return indiaDate(date)
 }
 export { formatUtcDate, getPreviousMonthStart, cycleDateInMonth, getMonthlyCycleRange, cycleRangeLabel, cycleHeaderLabel, previewCycleRange, getCycleDateForSettings } from '../features/settings/domain/monthlyCycleRules.js'
-export const seedExpenses = [
-  { id: 1, title: 'Weekly groceries', amount: 86.42, category: 'Food', payment: 'Card', date: today, dueDate: today, notes: 'Fresh produce and pantry staples', recurring: true, status: 'Due Today' },
-  { id: 2, title: 'Electricity bill', amount: 124.00, category: 'Bills', payment: 'Bank transfer', date: dateOffset(-2), dueDate: today, notes: 'September electricity', recurring: true, status: 'Due Today' },
-  { id: 3, title: 'Apartment rent', amount: 1450.00, category: 'Rent', payment: 'Bank transfer', date: dateOffset(-9), dueDate: dateOffset(-3), notes: 'Monthly rent', recurring: true, status: 'Paid' },
-  { id: 4, title: 'Metro pass', amount: 48.00, category: 'Transport', payment: 'Card', date: dateOffset(-1), dueDate: dateOffset(2), notes: 'Monthly metro pass', recurring: true, status: 'Upcoming' },
-  { id: 5, title: 'Gym membership', amount: 32.00, category: 'Health', payment: 'Card', date: dateOffset(-4), dueDate: dateOffset(5), notes: '', recurring: true, status: 'Upcoming' },
-  { id: 6, title: 'Streaming bundle', amount: 19.99, category: 'Entertainment', payment: 'Card', date: dateOffset(-11), dueDate: dateOffset(-2), notes: '', recurring: true, status: 'Overdue' },
-  { id: 7, title: 'Coffee with Maya', amount: 7.50, category: 'Food', payment: 'Cash', date: dateOffset(-1), dueDate: dateOffset(-1), notes: '', recurring: false, status: 'Paid' },
-  { id: 8, title: 'New running shoes', amount: 118.00, category: 'Shopping', payment: 'Card', date: dateOffset(-6), dueDate: dateOffset(-6), notes: '', recurring: false, status: 'Paid' },
-]
 export const money = n => formatMoney(n)
 export const formatDate = value => new Date(`${value}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
 export const formatDateFull = value => new Intl.DateTimeFormat('en-IN', {

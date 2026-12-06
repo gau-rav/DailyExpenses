@@ -1,12 +1,16 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Trash2, X } from 'lucide-react'
 import { Empty, PageTitle } from '../../../components/PageComponents'
 import { formatDate, formatTimestamp, money, categoryMeta } from '../../../utils/appData'
+import useDialogAccessibility from '../../../hooks/useDialogAccessibility.js'
 
 export default function TrashPage({ deleted, setDeleted, setExpenses, notify, onRestore, onPurge }) {
   const [selected, setSelected] = useState([])
   const [previewItem, setPreviewItem] = useState(null) // for delete preview modal
   const [isRestoring, setIsRestoring] = useState(false)
+  const [isPurging, setIsPurging] = useState(false)
+  const dialogRef = useRef(null)
+  useDialogAccessibility(dialogRef, Boolean(previewItem), () => setPreviewItem(null))
 
   const allSelected = deleted.length > 0 && deleted.every(e => selected.includes(e.id))
 
@@ -17,11 +21,13 @@ export default function TrashPage({ deleted, setDeleted, setExpenses, notify, on
   const restore = async expense => {
     setIsRestoring(true)
     try {
-      setExpenses(cur => [expense, ...cur])
+      const result = await onRestore(expense)
+      setExpenses(cur => [{ ...expense, deletedAt: '' }, ...cur])
       setDeleted(cur => cur.filter(e => e.id !== expense.id))
       setSelected(cur => cur.filter(id => id !== expense.id))
-      await onRestore(expense)
-      notify('Expense restored')
+      notify(result?.queued ? 'Expense restored locally and queued to sync' : 'Expense restored')
+    } catch (error) {
+      notify(error.message || 'Unable to restore this expense')
     } finally {
       setIsRestoring(false)
     }
@@ -32,13 +38,29 @@ export default function TrashPage({ deleted, setDeleted, setExpenses, notify, on
     setIsRestoring(true)
     const toRestore = deleted.filter(e => selected.includes(e.id))
     try {
+      const restoredIds = []
+      const failedIds = []
+      const queuedIds = []
       for (const expense of toRestore) {
-        setExpenses(cur => [expense, ...cur])
-        await onRestore(expense)
+        try {
+          const result = await onRestore(expense)
+          restoredIds.push(expense.id)
+          if (result?.queued) queuedIds.push(expense.id)
+        } catch {
+          failedIds.push(expense.id)
+        }
       }
-      setDeleted(cur => cur.filter(e => !selected.includes(e.id)))
-      setSelected([])
-      notify(`${toRestore.length} expense${toRestore.length === 1 ? '' : 's'} restored`)
+      const restored = new Set(restoredIds)
+      setExpenses(cur => [...toRestore
+        .filter(expense => restored.has(expense.id))
+        .map(expense => ({ ...expense, deletedAt: '' })), ...cur])
+      setDeleted(cur => cur.filter(expense => !restored.has(expense.id)))
+      setSelected(cur => cur.filter(id => !restored.has(id)))
+      notify(failedIds.length
+        ? `${restoredIds.length} restored; ${failedIds.length} could not be restored. Try again.`
+        : queuedIds.length
+          ? `${restoredIds.length} restored locally; ${queuedIds.length} queued to sync`
+        : `${restoredIds.length} expense${restoredIds.length === 1 ? '' : 's'} restored`)
     } finally {
       setIsRestoring(false)
     }
@@ -51,18 +73,30 @@ export default function TrashPage({ deleted, setDeleted, setExpenses, notify, on
 
   const confirmPurge = async () => {
     if (!previewItem) return
-    if (previewItem._bulk) {
-      await onPurge(previewItem.items)
-      setDeleted(cur => cur.filter(e => !selected.includes(e.id)))
-      setSelected([])
-      notify(`${previewItem.items.length} expense${previewItem.items.length === 1 ? '' : 's'} permanently deleted`)
-    } else {
-      await onPurge([previewItem])
-      setDeleted(cur => cur.filter(e => e.id !== previewItem.id))
-      setSelected(cur => cur.filter(id => id !== previewItem.id))
-      notify('Expense permanently deleted')
+    setIsPurging(true)
+    try {
+      const targetItems = previewItem.items || [previewItem]
+      const result = await onPurge(targetItems)
+      const failedIds = new Set(result?.failedIds || [])
+      const queuedIds = new Set(result?.queuedIds || [])
+      const removedIds = new Set(targetItems
+        .filter(item => !failedIds.has(item.id))
+        .map(item => item.id))
+      setDeleted(cur => cur.filter(item => !removedIds.has(item.id)))
+      setSelected(cur => cur.filter(id => !removedIds.has(id)))
+      if (failedIds.size) {
+        notify(`${removedIds.size} deleted; ${failedIds.size} could not be deleted. Try again.`)
+      } else if (queuedIds.size) {
+        notify(`${queuedIds.size} deletion${queuedIds.size === 1 ? '' : 's'} queued to sync`)
+      } else {
+        notify(`${removedIds.size} expense${removedIds.size === 1 ? '' : 's'} permanently deleted`)
+      }
+      setPreviewItem(null)
+    } catch (error) {
+      notify(error.message || 'Unable to permanently delete these expenses')
+    } finally {
+      setIsPurging(false)
     }
-    setPreviewItem(null)
   }
 
   const purgeAll = () => {
@@ -171,11 +205,11 @@ export default function TrashPage({ deleted, setDeleted, setExpenses, notify, on
     {/* Delete preview modal */}
     {previewItem && (
       <div className="modal-backdrop" onClick={() => setPreviewItem(null)}>
-        <div className="modal delete-preview-modal" onClick={e => e.stopPropagation()}>
+        <div ref={dialogRef} tabIndex={-1} className="modal delete-preview-modal" role="dialog" aria-modal="true" aria-labelledby="purge-dialog-title" onClick={e => e.stopPropagation()}>
           <div className="modal-head">
             <div>
               <div className="eyebrow">This cannot be undone</div>
-              <h2>Permanently delete?</h2>
+              <h2 id="purge-dialog-title">Permanently delete?</h2>
             </div>
             <button type="button" className="close" aria-label="Close" onClick={() => setPreviewItem(null)}>
               <X size={18} aria-hidden="true" />
@@ -214,9 +248,9 @@ export default function TrashPage({ deleted, setDeleted, setExpenses, notify, on
           </p>
 
           <div className="modal-actions">
-            <button type="button" className="outline-btn" onClick={() => setPreviewItem(null)}>Cancel</button>
-            <button type="button" className="danger-btn" onClick={confirmPurge}>
-              Delete permanently
+            <button type="button" className="outline-btn" disabled={isPurging} onClick={() => setPreviewItem(null)}>Cancel</button>
+            <button type="button" className="danger-btn" disabled={isPurging} onClick={confirmPurge}>
+              {isPurging ? 'Deleting…' : 'Delete permanently'}
             </button>
           </div>
         </div>

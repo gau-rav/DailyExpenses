@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { PageTitle, ExpenseRow, Empty } from '../../../components/PageComponents'
+import ConfirmDialog from '../../../components/ui/ConfirmDialog.jsx'
 import { todayDay, todayMonth, money } from '../../../utils/appData'
 
-export default function DuePage({ expenses, selected, setSelected, onBulkDelete, onEdit, onMarkAsPaid, budgets, monthSpend }) {
+export default function DuePage({ expenses, selected, setSelected, onBulkDelete, onEdit, onMarkAsPaid, budgets, monthSpend, notify }) {
   const allSelected = expenses.length > 0 && expenses.every(expense => selected.includes(expense.id))
   const [isProcessingBatch, setIsProcessingBatch] = useState(false)
+  const [confirmBudgetPayment, setConfirmBudgetPayment] = useState(false)
 
   // Calculate totals
   const totalDueAmount = expenses.reduce((total, expense) => total + expense.amount, 0)
@@ -17,15 +19,17 @@ export default function DuePage({ expenses, selected, setSelected, onBulkDelete,
   const wouldExceedBudget = selectedAmount > remainingBudget && remainingBudget > 0
 
   // Handle batch payment
-  const handleBatchPayment = async () => {
+  const handleBatchPayment = async confirmed => {
     if (selected.length === 0) {
-      alert('Please select at least one expense to pay.')
+      notify?.('Select at least one expense to pay.')
       return
     }
 
     if (wouldExceedBudget && remainingBudget > 0) {
-      const message = `Paying ${money(selectedAmount)} would exceed your remaining monthly budget of ${money(remainingBudget)}. \n\nPay anyway, or reduce the selection?`
-      if (!window.confirm(message)) return
+      if (!confirmed) {
+        setConfirmBudgetPayment(true)
+        return
+      }
     }
 
     setIsProcessingBatch(true)
@@ -36,7 +40,7 @@ export default function DuePage({ expenses, selected, setSelected, onBulkDelete,
       setSelected([])
     } catch (error) {
       console.error('Batch payment failed:', error)
-      alert('Payment failed. Please try again.')
+      notify?.(error.message || 'Payment failed. Please try again.')
     } finally {
       setIsProcessingBatch(false)
     }
@@ -59,6 +63,18 @@ export default function DuePage({ expenses, selected, setSelected, onBulkDelete,
   const budgetRecommendation = getBudgetRecommendation()
 
   return <>
+    <ConfirmDialog
+      open={confirmBudgetPayment}
+      title="This payment exceeds your budget"
+      description={`Paying ${money(selectedAmount)} is more than the remaining budget of ${money(remainingBudget)}. You can continue or reduce your selection.`}
+      confirmLabel="Pay anyway"
+      danger
+      onCancel={() => setConfirmBudgetPayment(false)}
+      onConfirm={() => {
+        setConfirmBudgetPayment(false)
+        handleBatchPayment(true)
+      }}
+    />
     <PageTitle
       eyebrow="Today's payments"
       title="Due today"

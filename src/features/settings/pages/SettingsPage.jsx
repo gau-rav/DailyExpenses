@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { CalendarDays, KeyRound, Link2, Mail, RefreshCw, Unplug } from 'lucide-react'
 import { PageTitle } from '../../../components/PageComponents'
+import ConfirmDialog from '../../../components/ui/ConfirmDialog.jsx'
 import PwaInstallButton from '../../../components/PwaInstallButton'
 import { formatTimestamp } from '../../../utils/appData'
 import { cycleRangeLabel, getCycleDateForSettings, getMonthlyCycleRange, getPreviousMonthStart, previewCycleRange } from '../domain/monthlyCycleRules.js'
@@ -18,6 +19,7 @@ export default function SettingsPage({ notify, theme, setTheme, currency, setCur
   const [passwordSaving, setPasswordSaving] = useState(false)
   const [ingestBusy, setIngestBusy] = useState('')
   const [gmailBusy, setGmailBusy] = useState('')
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false)
   const gmail = ingestStatus.gmail || { connected: false, configured: false, loaded: false, email: '', status: 'disconnected', lastSyncAt: '', lastError: '', syncInProgress: false }
 
   useEffect(() => {
@@ -64,7 +66,7 @@ export default function SettingsPage({ notify, theme, setTheme, currency, setCur
   }
 
   const removeGmail = async () => {
-    if (!window.confirm('Disconnect Gmail? PaisaWise will stop reading bank alert emails until you reconnect.')) return
+    setConfirmDisconnect(false)
     setGmailBusy('disconnect')
     try {
       await disconnectGmail()
@@ -120,6 +122,16 @@ export default function SettingsPage({ notify, theme, setTheme, currency, setCur
   }
 
   return <>
+    <ConfirmDialog
+      open={confirmDisconnect}
+      title="Disconnect Gmail?"
+      description="PaisaWise will stop reading bank alert emails until you reconnect."
+      confirmLabel="Disconnect Gmail"
+      danger
+      busy={gmailBusy === 'disconnect'}
+      onCancel={() => setConfirmDisconnect(false)}
+      onConfirm={removeGmail}
+    />
     <PageTitle eyebrow="Your workspace" title="Settings" subtitle="Make PaisaWise feel like yours." />
     {!appInstalled && <section className="card pwa-install-setting">
       <div><strong>Install PaisaWise</strong><p>Add the app to your home screen for quick access.</p></div>
@@ -179,7 +191,7 @@ export default function SettingsPage({ notify, theme, setTheme, currency, setCur
         {gmail.connected && gmail.status !== 'needs_reauth'
           ? <div className="gmail-actions">
             <button className="primary-btn" type="button" disabled={gmailBusy === 'sync' || gmail.syncInProgress} onClick={syncGmailNow}><RefreshCw size={14} aria-hidden="true" /> {gmailBusy === 'sync' || gmail.syncInProgress ? 'Syncing…' : 'Sync now'}</button>
-            <button className="outline-btn danger" type="button" disabled={gmailBusy === 'disconnect'} onClick={removeGmail}><Unplug size={14} aria-hidden="true" /> Disconnect</button>
+            <button className="outline-btn danger" type="button" disabled={gmailBusy === 'disconnect'} onClick={() => setConfirmDisconnect(true)}><Unplug size={14} aria-hidden="true" /> Disconnect</button>
           </div>
           : <button className="primary-btn" type="button" disabled={!gmail.configured} onClick={connectGmail}><Link2 size={14} aria-hidden="true" /> {gmail.status === 'needs_reauth' ? 'Reconnect Gmail' : 'Connect Gmail'}</button>}
         {gmail.loaded === false && <p className="ingest-hint">Checking Gmail connection…</p>}

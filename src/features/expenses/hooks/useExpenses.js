@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from 'react'
-import { seedExpenses } from '../../../utils/appData.js'
 import {
   addExpense,
   deleteExpense,
@@ -21,10 +20,10 @@ function readInitialExpenses() {
   try {
     const saved = JSON.parse(localStorage.getItem('penny-expenses') || 'null')
     const cached = readExpenseCache()
-    return saved || (cached.length ? cached : seedExpenses)
+    return saved || cached
   } catch {
     const cached = readExpenseCache()
-    return cached.length ? cached : seedExpenses
+    return cached
   }
 }
 
@@ -118,18 +117,22 @@ export function useExpenses({ notify, enabled = true }) {
 
 /** @type {(items: Expense[]) => Promise<void>} */
   const emptyTrash = useCallback(async items => {
-    let failed = false
+    const failedIds = []
+    const queuedIds = []
     for (const item of items) {
       try {
         await purgeExpense(item.id)
-      } catch {
-        failed = true
-        setApiStatus('offline')
+      } catch (error) {
+        if (error?.queued) {
+          queuedIds.push(item.id)
+          setApiStatus('offline')
+        } else {
+          failedIds.push(item.id)
+        }
       }
     }
-    if (!failed) setDeleted([])
-    notify(failed ? 'Some trash items could not be deleted from MongoDB.' : 'Trash emptied permanently')
-  }, [notify])
+    return { failedIds, queuedIds }
+  }, [])
 
 /** @type {(items: Expense[], onComplete?: () => void) => Promise<void>} */
   const markPaid = useCallback(async (items, onComplete) => {
@@ -150,8 +153,11 @@ export function useExpenses({ notify, enabled = true }) {
     try {
       await restoreExpense(item.id)
       setApiStatus('connected')
-    } catch {
+      return { queued: false }
+    } catch (error) {
       setApiStatus('offline')
+      if (error?.queued) return { queued: true }
+      throw new Error('Unable to restore this expense. Please retry when your connection is available.', { cause: error })
     }
   }, [])
 
@@ -181,7 +187,6 @@ export function useExpenses({ notify, enabled = true }) {
 
   useEffect(() => {
     if (!enabled) {
-      setApiStatus('connecting')
       return undefined
     }
     let active = true

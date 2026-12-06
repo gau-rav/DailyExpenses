@@ -151,6 +151,7 @@ describe('ingest service', () => {
         messageId: 'm1',
         subject: 'Rs 1,250 debited',
         text: 'Rs 1,250 debited from account X for Groceries via UPI on 15 Oct 2026',
+        receivedAt: '2026-10-15T10:00:00+05:30',
       })
 
       expect(result.autoAdded).toBe(true)
@@ -172,6 +173,7 @@ describe('ingest service', () => {
         messageId: 'm1',
         subject: 'Rs 1,250 debited',
         text: 'Rs 1,250 debited from account X for Groceries via UPI on 15 Oct 2026',
+        receivedAt: '2026-10-15T10:00:00+05:30',
       })
 
       expect(result.autoAdded).toBe(false)

@@ -31,8 +31,8 @@ PaisaWise is a personal expense tracker built as an installable web app (PWA) th
 
 ### Expenses
 - Add / edit / delete expenses with title, amount, category, payment method, date, due date, and notes.
-- **4 statuses:** `Paid`, `Upcoming`, `Overdue`, `Due Today`.
-- **Recurring** flag and **split expenses** (split one bill across people with named payments).
+- **5 statuses:** `Pending`, `Paid`, `Upcoming`, `Overdue`, `Due Today`.
+- **Recurring** flag (a tracking label; future entries are not generated automatically) and **split expenses** (named payer allocations cannot exceed the expense total).
 - Full-text search across title/category/payment, plus category and status filters and sorting by date, amount, or category.
 - Multi-select with bulk delete, soft-delete to **Trash**, restore, and permanent purge.
 - One-click **CSV export**.
@@ -165,6 +165,7 @@ Vite proxies `/api` and `/health` to `:8787`, so the browser only ever talks to 
 | `npm run preview` | Preview the production build |
 | `npm run lint` | Run ESLint over the repo (`dist/` ignored) |
 | `npm test` | Run the Vitest suite once |
+| `npm run test:e2e` | Run Playwright desktop/mobile interaction and screenshot regression tests |
 | `npm run test:watch` | Run Vitest in watch mode |
 | `npm run test:coverage` | Run Vitest with V8 coverage (HTML + text) |
 | `npm run gmail:sync` | Run one Gmail sync pass (cron/Render job) |
@@ -400,11 +401,13 @@ Unit tests use **Vitest** (jsdom environment) via the `test` block in `vite.conf
 npm test              # run the suite once
 npm run test:watch    # watch mode
 npm run test:coverage # V8 coverage report for src/utils and src/api
+npx playwright install chromium # one-time browser setup for e2e tests
+npm run test:e2e       # desktop/mobile layout, interaction, and screenshot tests
 npm run lint          # ESLint across src/ and server/
 npm run build         # production build must succeed
 ```
 
-Tests live next to the code as `*.test.js`; shared setup is in `src/test/setup.js`. The suite covers the pure utils (`src/utils/`), the data/sync layer (`src/api/expensesApi.js`), the email parser (`server/ingestParser.test.js`), and the Gmail token, extraction, and query helpers.
+Tests live next to the code as `*.test.js`; shared setup is in `src/test/setup.js`. The suite covers the pure utils (`src/utils/`), the data/sync layer (`src/api/expensesApi.js`), the email parser (`server/ingestParser.test.js`), and the Gmail token, extraction, and query helpers. Playwright tests in `e2e/` exercise the signed-in app shell at desktop and mobile viewports and compare screenshots against checked-in baselines.
 
 ---
 
